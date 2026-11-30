@@ -167,6 +167,26 @@ Open `http://localhost:3000` in your browser (installable as a mobile PWA with c
 
 ---
 
+## Free Cloud Deployment ($0/month)
+
+NETRA includes ready-to-deploy blueprints for completely free cloud hosting:
+
+### Option A: 1-Click Free Blueprint on Render (Frontend + Docker Backend + PostgreSQL)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/officialjisanhalder-art/netra)
+
+`render.yaml` provisions all three free-tier services automatically:
+- `netra-db` — Managed Free PostgreSQL
+- `netra-api` — Python 3.11 + Gunicorn container (`backend/Dockerfile`) running Alembic migrations on boot and `AUTO_BOOTSTRAP_INDIA=true` (~40k recent Indian MPs/MLAs/2024 ECI results synced automatically)
+- `netra-web` — Next.js 15 PWA with `BACKEND_INTERNAL_URL` wired privately to `netra-api`
+
+### Option B: Vercel Free (Frontend) + Hugging Face Spaces Free Docker (Backend, 16 GB RAM)
+Recommended for heavier OpenCV + RapidOCR workloads without free-tier RAM limits:
+1. **Backend (`backend/`)**: Create a free **Docker Space** on Hugging Face Spaces (`2 vCPU, 16 GB RAM, $0`), set `PORT=7860`, `ADMIN_API_KEY`, `AUTO_BOOTSTRAP_INDIA=true` (and optional `DATABASE_URL` from Neon/Supabase Free PostgreSQL), and point it at `backend/Dockerfile`.
+2. **Frontend (`frontend/`)**: Import `officialjisanhalder-art/netra` on **Vercel Hobby ($0)** with Root Directory `frontend`, and set environment variable `BACKEND_INTERNAL_URL=https://<your-space>.hf.space`.
+
+---
+
 ## Core API Endpoints
 
 | Method & Path | Access | Purpose |

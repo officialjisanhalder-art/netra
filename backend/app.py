@@ -1,5 +1,7 @@
 import csv
 import io
+import os
+import threading
 import uuid
 from functools import wraps
 from pathlib import Path
@@ -97,6 +99,43 @@ def create_app(test_config: dict | None = None) -> Flask:
         ensure_states_seeded()
         if not app.config.get("TESTING"):
             seed_database()
+
+        if (
+            app.config.get("AUTO_BOOTSTRAP_INDIA")
+            and not app.config.get("TESTING")
+            and Candidate.query.count() < 100
+        ):
+            def _bootstrap_recent_india():
+                with app.app_context():
+                    try:
+                        from services.india_bulk_ingestor import (
+                            ingest_rajya_sabha_csv,
+                            ingest_tcpd_dataset,
+                            ingest_wikidata_executives_and_legislators,
+                        )
+
+                        ingest_tcpd_dataset(
+                            "https://raw.githubusercontent.com/in-rolls/eci_results/main/data/release/GE_2024.csv.gz",
+                            "ECI General Election 2024 Results (in-rolls)",
+                            default_election_type="Lok Sabha",
+                            source_code="in_rolls_ge_2024",
+                        )
+                        ingest_tcpd_dataset(
+                            "https://raw.githubusercontent.com/in-rolls/eci_results/main/data/release/AE_2023_2026.csv.gz",
+                            "ECI State Assembly Results 2023-2026 (in-rolls)",
+                            default_election_type="Vidhan Sabha",
+                            source_code="in_rolls_ae_2023_2026",
+                        )
+                        ingest_rajya_sabha_csv(
+                            "https://raw.githubusercontent.com/tcpd/rs-data-release/main/TCPD_RSD_1.30_1952_20-07-2022_release.csv",
+                            "TCPD Rajya Sabha Members (1952-2022)",
+                        )
+                        ingest_wikidata_executives_and_legislators(limit=1500)
+                        recompute_geographic_coverage()
+                    except Exception:
+                        db.session.rollback()
+
+            threading.Thread(target=_bootstrap_recent_india, daemon=True).start()
 
     def require_admin(fn):
         @wraps(fn)
@@ -1287,4 +1326,9 @@ def create_app(test_config: dict | None = None) -> Flask:
 app = create_app()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True, use_reloader=False)
+    app.run(
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "5000")),
+        debug=os.getenv("FLASK_DEBUG", "true").lower() == "true",
+        use_reloader=False,
+    )
