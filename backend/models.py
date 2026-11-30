@@ -691,7 +691,7 @@ class PromiseSource(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     promise_id = db.Column(db.Integer, db.ForeignKey("political_promises.id"), nullable=False, index=True)
     source_name = db.Column(db.String(200), nullable=False)
-    source_url = db.Column(db.String(600), nullable=False)
+    source_url = db.Column(db.Text, nullable=False)
     source_type = db.Column(db.String(40), nullable=False, default="news_article")  # news_article, video_transcript, manifesto, speech, press_conference, social_post
     source_title = db.Column(db.String(300), nullable=True)
     publication_date = db.Column(db.String(60), nullable=True)

@@ -100,47 +100,80 @@ def create_app(test_config: dict | None = None) -> Flask:
         if not app.config.get("TESTING"):
             seed_database()
 
-        if (
-            app.config.get("AUTO_BOOTSTRAP_INDIA")
-            and not app.config.get("TESTING")
-            and Candidate.query.count() < 100
-        ):
-            def _bootstrap_recent_india():
-                import gc
+        if app.config.get("AUTO_BOOTSTRAP_INDIA") and not app.config.get("TESTING"):
+            needs_bulk = Candidate.query.count() < 100
+            flagship_names = [
+                "Narendra Modi",
+                "Rahul Gandhi",
+                "Mamata Banerjee",
+                "Amit Shah",
+                "Arvind Kejriwal",
+                "Yogi Adityanath",
+                "M. K. Stalin",
+                "Shashi Tharoor",
+                "Suvendu Adhikari",
+            ]
+            needs_flagship = (
+                Candidate.query.filter(
+                    Candidate.full_name.in_(flagship_names),
+                    or_(Candidate.photograph_url.is_(None), Candidate.biography.is_(None)),
+                ).count()
+                > 0
+            )
+            if needs_bulk or needs_flagship:
+                def _bootstrap_recent_india(run_bulk: bool = needs_bulk):
+                    import gc
 
-                with app.app_context():
-                    try:
-                        from services.india_bulk_ingestor import (
-                            ingest_rajya_sabha_csv,
-                            ingest_tcpd_dataset,
-                            ingest_wikidata_executives_and_legislators,
-                        )
+                    with app.app_context():
+                        try:
+                            if run_bulk:
+                                from services.india_bulk_ingestor import (
+                                    ingest_rajya_sabha_csv,
+                                    ingest_tcpd_dataset,
+                                    ingest_wikidata_executives_and_legislators,
+                                )
 
-                        ingest_tcpd_dataset(
-                            "https://raw.githubusercontent.com/in-rolls/eci_results/main/data/release/GE_2024.csv.gz",
-                            "ECI General Election 2024 Results (in-rolls)",
-                            default_election_type="Lok Sabha",
-                            source_code="in_rolls_ge_2024",
-                        )
-                        gc.collect()
-                        ingest_tcpd_dataset(
-                            "https://raw.githubusercontent.com/in-rolls/eci_results/main/data/release/AE_2023_2026.csv.gz",
-                            "ECI State Assembly Results 2023-2026 (in-rolls)",
-                            default_election_type="Vidhan Sabha",
-                            source_code="in_rolls_ae_2023_2026",
-                        )
-                        gc.collect()
-                        ingest_rajya_sabha_csv(
-                            "https://raw.githubusercontent.com/tcpd/rs-data-release/main/TCPD_RSD_1.30_1952_20-07-2022_release.csv",
-                            "TCPD Rajya Sabha Members (1952-2022)",
-                        )
-                        gc.collect()
-                        ingest_wikidata_executives_and_legislators(limit=1500)
-                        recompute_geographic_coverage()
-                    except Exception:
-                        db.session.rollback()
+                                ingest_tcpd_dataset(
+                                    "https://raw.githubusercontent.com/in-rolls/eci_results/main/data/release/GE_2024.csv.gz",
+                                    "ECI General Election 2024 Results (in-rolls)",
+                                    default_election_type="Lok Sabha",
+                                    source_code="in_rolls_ge_2024",
+                                )
+                                gc.collect()
+                                ingest_tcpd_dataset(
+                                    "https://raw.githubusercontent.com/in-rolls/eci_results/main/data/release/AE_2023_2026.csv.gz",
+                                    "ECI State Assembly Results 2023-2026 (in-rolls)",
+                                    default_election_type="Vidhan Sabha",
+                                    source_code="in_rolls_ae_2023_2026",
+                                )
+                                gc.collect()
+                                ingest_rajya_sabha_csv(
+                                    "https://raw.githubusercontent.com/tcpd/rs-data-release/main/TCPD_RSD_1.30_1952_20-07-2022_release.csv",
+                                    "TCPD Rajya Sabha Members (1952-2022)",
+                                )
+                                gc.collect()
+                                ingest_wikidata_executives_and_legislators(limit=1500)
+                                recompute_geographic_coverage()
 
-            threading.Thread(target=_bootstrap_recent_india, daemon=True).start()
+                            for fname in flagship_names:
+                                c_hit = (
+                                    Candidate.query.filter(Candidate.full_name.ilike(fname))
+                                    .order_by(Candidate.id.asc())
+                                    .first()
+                                )
+                                if c_hit:
+                                    enrich_existing_candidate(c_hit)
+                                    if PoliticalPromise.query.filter_by(politician_id=c_hit.id).count() == 0:
+                                        try:
+                                            research_politician_promises(c_hit)
+                                        except Exception:
+                                            db.session.rollback()
+                                else:
+                                    fetch_and_ingest_indian_politician(fname)
+                        except Exception:
+                            db.session.rollback()
+
+                threading.Thread(target=_bootstrap_recent_india, daemon=True).start()
 
     def require_admin(fn):
         @wraps(fn)
@@ -381,7 +414,13 @@ def create_app(test_config: dict | None = None) -> Flask:
         cand = db.session.get(Candidate, candidate_id)
         if not cand:
             return jsonify({"error": "Candidate not found"}), 404
-        if not app.config.get("TESTING") and (not cand.affidavits or not cand.constituency_id):
+        if not app.config.get("TESTING") and (
+            not cand.affidavits
+            or not cand.constituency_id
+            or not cand.biography
+            or not cand.photograph_url
+            or len(cand.election_records) < 2
+        ):
             enrich_existing_candidate(cand)
         return jsonify({"candidate": cand.to_report_card_dict()})
 
@@ -905,7 +944,10 @@ def create_app(test_config: dict | None = None) -> Flask:
             not app.config.get("TESTING")
             and PoliticalPromise.query.filter_by(politician_id=cand.id).count() == 0
         ):
-            research_politician_promises(cand)
+            try:
+                research_politician_promises(cand)
+            except Exception:
+                db.session.rollback()
         return jsonify(get_politician_promise_intelligence(candidate_id))
 
     @app.get("/api/constituencies/<int:constituency_id>/common-promises")

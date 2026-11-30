@@ -301,16 +301,27 @@ def store_extracted_promise(
         constituency_id=cand.constituency_id if cand else None,
         promise_text=item["promise_text"],
         normalized_promise=item["normalized_promise"],
-        promise_category=item["promise_category"],
-        promise_type=promise_type,
-        commitment_strength=item["commitment_strength"],
-        statement_classification=item["statement_classification"],
-        numerical_commitment=item.get("numerical_commitment"),
-        promise_date=publication_date or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-        geographic_scope=cand.constituency.constituency_name if cand and cand.constituency else (cand.state if cand else "India"),
-        verification_status=verification_status,
+        promise_category=(item["promise_category"] or "Other")[:75],
+        promise_type=(promise_type or "candidate")[:35],
+        commitment_strength=(item["commitment_strength"] or "explicit")[:35],
+        statement_classification=(item["statement_classification"] or "actual_promise")[:35],
+        numerical_commitment=(
+            item["numerical_commitment"][:115] if item.get("numerical_commitment") else None
+        ),
+        promise_date=(publication_date or datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:35],
+        geographic_scope=(
+            (
+                cand.constituency.constituency_name
+                if cand and cand.constituency
+                else (cand.state if cand else "India")
+            )
+            or "India"
+        )[:115],
+        verification_status=(verification_status or "secondary_public")[:35],
         fulfillment_status="not_yet_evaluated",
-        authority_responsible=f"{cand.state} / Union Government" if cand else "Public Authority",
+        authority_responsible=(
+            f"{cand.state} / Union Government" if cand else "Public Authority"
+        )[:155],
         content_hash=c_hash,
         is_duplicate_speech=is_dup_speech,
     )
@@ -319,16 +330,16 @@ def store_extracted_promise(
 
     src = PromiseSource(
         promise_id=p.id,
-        source_name=source_name,
+        source_name=(source_name or "Public Source")[:195],
         source_url=source_url,
-        source_type=source_type,
-        source_title=source_title or source_name,
-        publication_date=publication_date,
-        speaker_name=cand.full_name if cand else "Party Manifesto",
+        source_type=(source_type or "news_article")[:35],
+        source_title=(source_title or source_name or "Public Source")[:295],
+        publication_date=(publication_date[:55] if publication_date else None),
+        speaker_name=(cand.full_name if cand else "Party Manifesto")[:175],
         transcript_excerpt=transcript_excerpt or item["promise_text"],
-        timestamp_in_video=timestamp_in_video,
-        page_number=page_number,
-        source_language=item.get("source_language", "en"),
+        timestamp_in_video=(timestamp_in_video[:35] if timestamp_in_video else None),
+        page_number=(page_number[:25] if page_number else None),
+        source_language=(item.get("source_language", "en") or "en")[:15],
         source_reliability=source_reliability,
         evidence_confidence=item.get("similarity_score", 0.85),
         url_hash=url_hash,
@@ -601,23 +612,26 @@ def research_politician_promises(cand: Candidate) -> dict[str, int]:
         # Check RSS headline + excerpt directly for verifiable forward commitments
         promises = extract_promises_from_text(item["excerpt"], cand.full_name)
         for p_item in promises:
-            _, was_dup = store_extracted_promise(
-                cand=cand,
-                item=p_item,
-                source_name=item["publisher"],
-                source_url=item["link"],
-                source_type="news_article",
-                source_title=item["title"],
-                publication_date=item["pub_date"] or None,
-                transcript_excerpt=item["excerpt"][:450],
-                promise_type="candidate",
-                verification_status="secondary_public",
-                source_reliability=0.78,
-            )
-            if was_dup:
-                skipped += 1
-            else:
-                extracted += 1
+            try:
+                _, was_dup = store_extracted_promise(
+                    cand=cand,
+                    item=p_item,
+                    source_name=item["publisher"],
+                    source_url=item["link"],
+                    source_type="news_article",
+                    source_title=item["title"],
+                    publication_date=item["pub_date"] or None,
+                    transcript_excerpt=item["excerpt"][:450],
+                    promise_type="candidate",
+                    verification_status="secondary_public",
+                    source_reliability=0.78,
+                )
+                if was_dup:
+                    skipped += 1
+                else:
+                    extracted += 1
+            except Exception:
+                db.session.rollback()
 
     # Also inspect candidate Wikipedia biography/initiatives if available
     if cand.biography:

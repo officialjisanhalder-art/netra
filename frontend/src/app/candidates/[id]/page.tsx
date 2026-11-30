@@ -50,7 +50,20 @@ export default function CandidateReportCardPage() {
         setCandidate(res.candidate);
         fetchCandidatePromises(id)
           .then(setPromisesData)
-          .catch(() => {});
+          .catch(() => {
+            setPromisesData({
+              candidate_id: id,
+              repeated_promises: [],
+              candidate_promises: [],
+              manifesto_commitments: [],
+              common_constituency_promises: {
+                constituency: res.candidate.constituency,
+                total_candidates: 0,
+                common_themes: [],
+              },
+              timeline: [],
+            });
+          });
         try {
           const raw = localStorage.getItem("recent_candidates");
           const list: CandidateSummary[] = raw ? JSON.parse(raw) : [];

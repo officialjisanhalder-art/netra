@@ -375,7 +375,7 @@ def _collect_candidate_rag_context(
         try:
             research_politician_promises(cand)
         except Exception:
-            pass
+            db.session.rollback()
 
     promise_intel = get_politician_promise_intelligence(cand.id)
     all_promises = (promise_intel.get("candidate_promises") or []) + (

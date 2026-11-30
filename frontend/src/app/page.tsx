@@ -121,7 +121,7 @@ export default function HomePage() {
             </h1>
 
             <p className="max-w-md text-base leading-relaxed text-[#334155] sm:text-lg">
-              <strong className="text-[#0f2744]">{BRANDING.appName}</strong> — {BRANDING.description}
+              {BRANDING.description}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">

@@ -30,6 +30,7 @@ WIKIPEDIA_PARSE_API = "https://en.wikipedia.org/w/api.php"
 MYNETA_BASE = "https://www.myneta.info"
 
 _ATTEMPTED_QUERIES: set[str] = set()
+_BACKFILL_ATTEMPTED: set[int] = set()
 
 
 def _resolve_qid_labels(qids: list[str]) -> dict[str, str]:
@@ -125,16 +126,41 @@ def _infer_state(constituency_name: str, description: str, positions_labels: lis
 
 
 def _fetch_wikipedia_details(sitelink_title: str) -> dict[str, Any]:
-    """Parse Wikipedia Infobox (Constituency, Occupation, Education) & Electoral History tables."""
+    """Parse Wikipedia Summary + Infobox (Constituency, Occupation, Education, Photo) & Electoral History."""
     details: dict[str, Any] = {
         "constituency": None,
         "occupation": None,
         "education": None,
         "party_history": None,
+        "biography": None,
+        "photograph_url": None,
+        "wiki_url": None,
         "elections": [],
     }
     if not sitelink_title:
         return details
+
+    try:
+        sum_resp = requests.get(
+            f"{WIKIPEDIA_SUMMARY_API}/{sitelink_title.replace(' ', '_')}",
+            headers=HEADERS,
+            timeout=5,
+        )
+        if sum_resp.status_code == 200:
+            sdata = sum_resp.json()
+            if sdata.get("type") != "disambiguation":
+                ext = (sdata.get("extract") or "").strip()
+                desc = (sdata.get("description") or "").strip()
+                combined_hint = f"{ext} {desc}".lower()
+                if any(k in combined_hint for k in ("politician", "minister", "parliament", "assembly", "mla", "mp", "party", "congress", "bjp", "india")):
+                    if ext:
+                        details["biography"] = ext[:1200]
+                    thumb = (sdata.get("thumbnail") or {}).get("source")
+                    if thumb:
+                        details["photograph_url"] = thumb
+                    details["wiki_url"] = ((sdata.get("content_urls") or {}).get("desktop") or {}).get("page")
+    except requests.RequestException:
+        pass
 
     try:
         resp = requests.get(
@@ -383,12 +409,40 @@ def _apply_enrichment(
             db.session.flush()
         cand.constituency_id = const_obj.id
 
+    if wiki_details.get("biography") and not cand.biography:
+        cand.biography = wiki_details["biography"]
+
+    if wiki_details.get("photograph_url") and not cand.photograph_url:
+        cand.photograph_url = wiki_details["photograph_url"]
+
+    if wiki_details.get("wiki_url"):
+        w_url = wiki_details["wiki_url"]
+        if not Source.query.filter_by(candidate_id=cand.id, source_url=w_url).first():
+            db.session.add(
+                Source(
+                    candidate_id=cand.id,
+                    source_name="Wikipedia Biographical & Electoral Summary",
+                    source_url=w_url,
+                    source_type="secondary_public",
+                    extraction_confidence=0.9,
+                    data_version=1,
+                )
+            )
+
     if wiki_details.get("party_history") and (not cand.party_history or cand.party_history == (cand.party.party_name if cand.party else "")):
         cand.party_history = wiki_details["party_history"]
 
-    # Add historical election records from Wikipedia if candidate has none
-    if not cand.election_records and wiki_details.get("elections"):
-        for er in wiki_details["elections"][:5]:
+    # Add historical election records from Wikipedia if candidate has fewer than 2 terms recorded
+    existing_yr_types = {
+        (er.election.election_year, er.election.election_type)
+        for er in cand.election_records
+        if er.election
+    }
+    if len(cand.election_records) < 2 and wiki_details.get("elections"):
+        for er in wiki_details["elections"][:6]:
+            if (er["year"], er["election_type"]) in existing_yr_types:
+                continue
+            existing_yr_types.add((er["year"], er["election_type"]))
             c_obj = Constituency.query.filter(Constituency.constituency_name.ilike(er["constituency"])).first()
             if not c_obj:
                 c_obj = Constituency(
@@ -503,17 +557,40 @@ def _apply_enrichment(
 
 
 def enrich_existing_candidate(cand: Candidate) -> bool:
-    """Backfill missing constituency, election history, and MyNeta Form 26 data for an existing candidate."""
-    if cand.affidavits and cand.constituency_id and cand.election_records:
+    """Backfill missing biography, photo, constituency, election history, and MyNeta Form 26 data."""
+    if cand.id in _BACKFILL_ATTEMPTED:
         return False
+    if (
+        cand.affidavits
+        and cand.constituency_id
+        and cand.biography
+        and cand.photograph_url
+        and len(cand.election_records) >= 2
+    ):
+        return False
+    _BACKFILL_ATTEMPTED.add(cand.id)
+
     wiki_title = cand.full_name.replace(" ", "_")
     wiki_details = _fetch_wikipedia_details(wiki_title)
-    myneta = _fetch_myneta_affidavit(cand.full_name)
-    if not wiki_details.get("constituency") and not wiki_details.get("elections") and not myneta:
+    myneta = None if cand.affidavits else _fetch_myneta_affidavit(cand.full_name)
+    has_updates = any(
+        [
+            wiki_details.get("biography"),
+            wiki_details.get("photograph_url"),
+            wiki_details.get("constituency"),
+            wiki_details.get("elections"),
+            myneta,
+        ]
+    )
+    if not has_updates:
         return False
-    _apply_enrichment(cand, wiki_details, myneta, actor="live_backfill")
-    db.session.commit()
-    return True
+    try:
+        _apply_enrichment(cand, wiki_details, myneta, actor="live_backfill")
+        db.session.commit()
+        return True
+    except Exception:
+        db.session.rollback()
+        return False
 
 
 def fetch_and_ingest_indian_politician(query: str, force: bool = False) -> list[Candidate]:
