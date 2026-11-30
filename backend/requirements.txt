@@ -1,0 +1,15 @@
+Flask==3.1.0
+Flask-CORS==5.0.0
+Flask-SQLAlchemy==3.1.1
+SQLAlchemy==2.0.36
+Pillow==11.0.0
+pytesseract==0.3.13
+python-dotenv==1.0.1
+pytest==8.3.4
+psycopg2-binary==2.9.10
+alembic==1.14.0
+requests==2.32.3
+beautifulsoup4==4.12.3
+pypdf==5.1.0
+rapidocr-onnxruntime==1.4.4
+youtube-transcript-api==1.2.5

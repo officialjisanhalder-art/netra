@@ -1,0 +1,37 @@
+# Secrets & local environment files (never commit real API keys)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+
+# Python environment & caches
+.venv/
+backend/.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Databases & local binary/runtime caches
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+backend/uploads/
+backend/portrait_cache/
+backend/models_cache/
+
+# Node & Next.js build artifacts
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+*.tsbuildinfo
+npm-debug.log*
+
+# OS / IDE artifacts
+.DS_Store
+Thumbs.db
