@@ -1,3 +1,5 @@
+version: "1"
+
 databases:
   - name: netra-db
     databaseName: netra
@@ -21,8 +23,8 @@ services:
         generateValue: true
       - key: AUTO_BOOTSTRAP_INDIA
         value: "true"
-      - key: GEMINI_API_KEY
-        sync: false
+      - key: FLASK_DEBUG
+        value: "false"
 
   - type: web
     name: netra-web
