@@ -35,9 +35,6 @@ services:
     startCommand: npm run start
     envVars:
       - key: BACKEND_INTERNAL_URL
-        fromService:
-          type: web
-          name: netra-api
-          property: hostport
+        sync: false
       - key: NEXT_PUBLIC_APP_NAME
         value: NETRA
